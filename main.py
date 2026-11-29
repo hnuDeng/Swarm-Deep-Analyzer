@@ -172,6 +172,20 @@ def load_input(args):
     return BUILT_IN_SAMPLE
 
 
+def _batch_report_filename(filepath: str, batch_root: str) -> str:
+    """Build a collision-free report filename while keeping top-level names simple."""
+    file_path = Path(filepath).resolve()
+    root_path = Path(batch_root).resolve()
+    try:
+        rel_path = file_path.relative_to(root_path)
+    except ValueError:
+        return file_path.stem + "_report.json"
+
+    if len(rel_path.parts) > 1:
+        return "__".join(rel_path.with_suffix("").parts) + "_report.json"
+    return rel_path.stem + "_report.json"
+
+
 def find_batch_files(directory, pattern, max_size):
     """Find files matching pattern in directory, respecting size limits."""
     if not os.path.isdir(directory):
@@ -399,7 +413,7 @@ def run_batch(args):
 
         if args.output and "error" not in result_entry:
             os.makedirs(args.output, exist_ok=True)
-            basename = Path(filepath).stem + "_report.json"
+            basename = _batch_report_filename(filepath, args.batch)
             report_path = os.path.join(args.output, basename)
             with open(report_path, "w", encoding="utf-8") as f:
                 json.dump(result_entry, f, indent=2, ensure_ascii=False)
@@ -425,6 +439,7 @@ def run_batch(args):
     }
 
     if args.output:
+        os.makedirs(args.output, exist_ok=True)
         summary_path = os.path.join(args.output, "batch_summary.json")
         with open(summary_path, "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2, ensure_ascii=False)
@@ -502,7 +517,9 @@ def main():
         console.print("=" * 60)
 
         if args.output:
-            with open(args.output, "w", encoding="utf-8") as f:
+            output_path = Path(args.output)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "w", encoding="utf-8") as f:
                 f.write(final_content)
             print(f"[System] Report saved to: {args.output}")
     else:

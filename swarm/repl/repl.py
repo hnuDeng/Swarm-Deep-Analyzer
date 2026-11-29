@@ -52,9 +52,13 @@ def pretty_print_messages(messages) -> None:
             print()
         for tool_call in tool_calls:
             f = tool_call["function"]
-            name, args = f["name"], f["arguments"]
-            arg_str = json.dumps(json.loads(args)).replace(":", "=")
-            print(f"\033[95m{name}\033[0m({arg_str[1:-1]})")
+            name, args = f["name"], f.get("arguments", "")
+            try:
+                parsed_args = json.loads(args) if args else {}
+                arg_str = json.dumps(parsed_args).replace(":", "=")[1:-1]
+            except (json.JSONDecodeError, TypeError):
+                arg_str = str(args)
+            print(f"\033[95m{name}\033[0m({arg_str})")
 
 
 def run_demo_loop(

@@ -187,3 +187,22 @@ def test_process_streaming_response_multiple_messages(capsys):
     captured = capsys.readouterr()
     assert "first" in captured.out
     assert "second" in captured.out
+
+
+def test_pretty_print_messages_handles_empty_or_invalid_tool_args(capsys):
+    messages = [
+        {
+            "role": "assistant",
+            "sender": "TestAgent",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "ping", "arguments": ""}},
+                {"function": {"name": "broken", "arguments": "{bad"}},
+            ],
+        }
+    ]
+    pretty_print_messages(messages)
+    captured = capsys.readouterr()
+    assert "ping" in captured.out
+    assert "broken" in captured.out
+    assert "{bad" in captured.out

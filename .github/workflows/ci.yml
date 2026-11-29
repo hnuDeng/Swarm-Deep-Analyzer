@@ -28,3 +28,5 @@ jobs:
         run: python -m pytest -q
       - name: Check CLI
         run: python main.py --help
+      - name: Run offline comparison
+        run: python -m offline_comparison

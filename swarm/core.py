@@ -4,7 +4,7 @@ import json
 import time
 import logging
 from collections import defaultdict
-from typing import List, Callable, Union
+from typing import List, Callable, Optional, Union
 
 from openai import OpenAI, APIConnectionError, RateLimitError, APITimeoutError, APIStatusError
 
@@ -131,6 +131,15 @@ class Swarm:
                     debug_print(debug, error_message)
                     raise TypeError(error_message)
 
+    @staticmethod
+    def _tool_message(tool_call: ChatCompletionMessageToolCall, name: str, content: str) -> dict:
+        return {
+            "role": "tool",
+            "tool_call_id": tool_call.id,
+            "tool_name": name,
+            "content": content,
+        }
+
     def handle_tool_calls(
         self,
         tool_calls: List[ChatCompletionMessageToolCall],
@@ -149,15 +158,31 @@ class Swarm:
             if name not in function_map:
                 debug_print(debug, f"Tool {name} not found in function map.")
                 partial_response.messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "tool_name": name,
-                        "content": f"Error: Tool {name} not found.",
-                    }
+                    self._tool_message(tool_call, name, f"Error: Tool {name} not found.")
                 )
                 continue
-            args = json.loads(tool_call.function.arguments)
+
+            raw_arguments = tool_call.function.arguments
+            if raw_arguments in (None, ""):
+                args = {}
+            else:
+                try:
+                    args = json.loads(raw_arguments)
+                except (json.JSONDecodeError, TypeError) as e:
+                    error_msg = f"Error parsing arguments for tool {name}: {type(e).__name__}: {str(e)}"
+                    debug_print(debug, error_msg)
+                    partial_response.messages.append(self._tool_message(tool_call, name, error_msg))
+                    continue
+
+            if not isinstance(args, dict):
+                error_msg = (
+                    f"Error parsing arguments for tool {name}: "
+                    f"expected JSON object, got {type(args).__name__}"
+                )
+                debug_print(debug, error_msg)
+                partial_response.messages.append(self._tool_message(tool_call, name, error_msg))
+                continue
+
             debug_print(
                 debug, f"Processing tool call: {name} with arguments {args}")
 
@@ -171,25 +196,11 @@ class Swarm:
             except Exception as e:
                 error_msg = f"Error executing tool {name}: {type(e).__name__}: {str(e)}"
                 debug_print(debug, error_msg)
-                partial_response.messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "tool_name": name,
-                        "content": error_msg,
-                    }
-                )
+                partial_response.messages.append(self._tool_message(tool_call, name, error_msg))
                 continue
 
             result: Result = self.handle_function_result(raw_result, debug)
-            partial_response.messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tool_call.id,
-                    "tool_name": name,
-                    "content": result.value,
-                }
-            )
+            partial_response.messages.append(self._tool_message(tool_call, name, result.value))
             partial_response.context_variables.update(result.context_variables)
             if result.agent:
                 partial_response.agent = result.agent
@@ -200,15 +211,15 @@ class Swarm:
         self,
         agent: Agent,
         messages: List,
-        context_variables: dict = {},
-        model_override: str = None,
+        context_variables: Optional[dict] = None,
+        model_override: Optional[str] = None,
         debug: bool = False,
-        max_turns: int = float("inf"),
+        max_turns: Union[int, float] = float("inf"),
         execute_tools: bool = True,
     ):
         """Run the agent loop in streaming mode, yielding chunks."""
         active_agent = agent
-        context_variables = copy.deepcopy(context_variables)
+        context_variables = copy.deepcopy(context_variables or {})
         history = copy.deepcopy(messages)
         init_len = len(messages)
 
@@ -293,11 +304,11 @@ class Swarm:
         self,
         agent: Agent,
         messages: List,
-        context_variables: dict = {},
-        model_override: str = None,
+        context_variables: Optional[dict] = None,
+        model_override: Optional[str] = None,
         stream: bool = False,
         debug: bool = False,
-        max_turns: int = float("inf"),
+        max_turns: Union[int, float] = float("inf"),
         execute_tools: bool = True,
     ) -> Response:
         """Run the agent loop and return the final response."""
@@ -312,7 +323,7 @@ class Swarm:
                 execute_tools=execute_tools,
             )
         active_agent = agent
-        context_variables = copy.deepcopy(context_variables)
+        context_variables = copy.deepcopy(context_variables or {})
         history = copy.deepcopy(messages)
         init_len = len(messages)
 
