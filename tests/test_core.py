@@ -627,3 +627,82 @@ def test_tool_execution_error_handling(mock_openai_client):
     assert len(tool_msgs) > 0
     assert "ValueError" in tool_msgs[0]["content"]
     assert "Something went wrong" in tool_msgs[0]["content"]
+
+
+def test_malformed_tool_arguments_return_tool_error(mock_openai_client):
+    """Malformed JSON in tool arguments should produce a tool error instead of crashing."""
+    def sample_tool(x: int = 1):
+        return str(x)
+
+    agent = Agent(name="Arg Agent", functions=[sample_tool])
+    from swarm.types import ChatCompletionMessage, ChatCompletionMessageToolCall, Function
+    from openai.types.chat.chat_completion import ChatCompletion, Choice
+
+    bad_message = ChatCompletionMessage(
+        role="assistant",
+        content="",
+        tool_calls=[
+            ChatCompletionMessageToolCall(
+                id="call_bad_json",
+                type="function",
+                function=Function(name="sample_tool", arguments="{bad json"),
+            )
+        ],
+    )
+    mock_openai_client.set_sequential_responses([
+        ChatCompletion(
+            id="mock-1",
+            created=0,
+            model="gpt-4o",
+            object="chat.completion",
+            choices=[Choice(index=0, message=bad_message, finish_reason="tool_calls")],
+        ),
+        create_mock_response({"role": "assistant", "content": "recovered"}),
+    ])
+
+    client = Swarm(client=mock_openai_client)
+    response = client.run(agent=agent, messages=[{"role": "user", "content": "go"}])
+
+    tool_msgs = [m for m in response.messages if m.get("role") == "tool"]
+    assert len(tool_msgs) == 1
+    assert "Error parsing arguments for tool sample_tool" in tool_msgs[0]["content"]
+    assert response.messages[-1]["content"] == "recovered"
+
+
+def test_empty_tool_arguments_treated_as_empty_dict(mock_openai_client):
+    """Empty string tool arguments should invoke zero-arg tools cleanly."""
+    def ping():
+        return "pong"
+
+    agent = Agent(name="Ping Agent", functions=[ping])
+    from swarm.types import ChatCompletionMessage, ChatCompletionMessageToolCall, Function
+    from openai.types.chat.chat_completion import ChatCompletion, Choice
+
+    empty_arg_message = ChatCompletionMessage(
+        role="assistant",
+        content="",
+        tool_calls=[
+            ChatCompletionMessageToolCall(
+                id="call_empty",
+                type="function",
+                function=Function(name="ping", arguments=""),
+            )
+        ],
+    )
+    mock_openai_client.set_sequential_responses([
+        ChatCompletion(
+            id="mock-1",
+            created=0,
+            model="gpt-4o",
+            object="chat.completion",
+            choices=[Choice(index=0, message=empty_arg_message, finish_reason="tool_calls")],
+        ),
+        create_mock_response({"role": "assistant", "content": "done"}),
+    ])
+
+    client = Swarm(client=mock_openai_client)
+    response = client.run(agent=agent, messages=[{"role": "user", "content": "ping"}])
+
+    tool_msgs = [m for m in response.messages if m.get("role") == "tool"]
+    assert len(tool_msgs) == 1
+    assert tool_msgs[0]["content"] == "pong"

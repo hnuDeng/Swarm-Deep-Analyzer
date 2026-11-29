@@ -185,3 +185,31 @@ def test_find_batch_files_recursive(tmp_path):
 
     files = find_batch_files(str(tmp_path), "*.py", 100000)
     assert len(files) == 3
+
+
+def test_batch_report_filename_avoids_nested_collisions(tmp_path):
+    from main import _batch_report_filename
+
+    root = tmp_path / "src"
+    top = root / "utils.py"
+    nested_a = root / "pkg_a" / "utils.py"
+    nested_b = root / "pkg_b" / "utils.py"
+
+    assert _batch_report_filename(str(top), str(root)) == "utils_report.json"
+    name_a = _batch_report_filename(str(nested_a), str(root))
+    name_b = _batch_report_filename(str(nested_b), str(root))
+    assert name_a != name_b
+    assert name_a == "pkg_a__utils_report.json"
+    assert name_b == "pkg_b__utils_report.json"
+
+
+def test_main_creates_nested_output_parent_directory(tmp_path, monkeypatch):
+    import main as main_module
+    from swarm.types import Response
+
+    out_file = tmp_path / "nested" / "dir" / "report.md"
+    monkeypatch.setattr("sys.argv", ["main.py", "--text", "hello", "--output", str(out_file), "--no-cache"])
+    with patch("main.run_deep_analysis", return_value=Response(messages=[{"role": "assistant", "content": "ok"}])):
+        main_module.main()
+
+    assert out_file.read_text(encoding="utf-8") == "ok"

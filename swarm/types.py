@@ -17,16 +17,16 @@ class Agent(BaseModel):
     name: str = "Agent"
     model: str = "gpt-4o"
     instructions: Union[str, Callable[[], str]] = "You are a helpful agent."
-    functions: List[AgentFunction] = []
-    tool_choice: str = None
+    functions: List[AgentFunction] = Field(default_factory=list)
+    tool_choice: Optional[str] = None
     parallel_tool_calls: bool = True
 
 
 class Response(BaseModel):
     """Response from a Swarm run, containing messages and agent state."""
-    messages: List = []
+    messages: List = Field(default_factory=list)
     agent: Optional[Agent] = None
-    context_variables: dict = {}
+    context_variables: dict = Field(default_factory=dict)
 
 
 class Result(BaseModel):
@@ -41,7 +41,7 @@ class Result(BaseModel):
 
     value: str = ""
     agent: Optional[Agent] = None
-    context_variables: dict = {}
+    context_variables: dict = Field(default_factory=dict)
 
 
 # --- Structured Analysis Report Types ---
