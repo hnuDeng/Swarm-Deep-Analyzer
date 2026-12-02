@@ -21,6 +21,10 @@ dev = [
     "pre-commit>=3.0.0",
 ]
 
+[project.scripts]
+swarm-workflow = "swarm.workflow.cli:main"
+swarm-deep-analyzer = "main:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
@@ -29,3 +33,10 @@ python_functions = ["test_*"]
 
 [tool.setuptools.packages.find]
 include = ["swarm*"]
+
+[tool.setuptools]
+py-modules = ["agents", "main", "offline_comparison"]
+
+[tool.setuptools.package-data]
+swarm = ["resources/*.md", "resources/*.json"]
+"swarm.workflow" = ["fixtures/*.txt", "fixtures/*.json"]

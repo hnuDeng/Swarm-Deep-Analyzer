@@ -30,3 +30,5 @@ jobs:
         run: python main.py --help
       - name: Run offline comparison
         run: python -m offline_comparison
+      - name: Run offline document workflow and recovery demo
+        run: python -m swarm.workflow demo --output .swarm-workflows

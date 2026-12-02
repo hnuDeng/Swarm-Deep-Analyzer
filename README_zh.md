@@ -103,7 +103,9 @@ $env:OPENAI_API_KEY = "sk-your-key-here"
 
 ### 离线回放对照
 
-在项目已有 Python 依赖的环境中，从仓库根目录运行 `python -m offline_comparison`。此命令无需 API 密钥，不发起网络请求，也不读取或写入在线分析缓存。它输出两个[手工标注的合成案例](offline_cases.json)的 JSON 结果：每个输入分别经过单智能体和现有的提取器 → 分析器 → 审查器交接，均调用实际的 `Swarm.run`。结果记录阶段顺序、提供方调用次数及经过验证的结构化报告；报告无效、交接不完整或提供方出错时命令会失败。
+运行 `python -m swarm.workflow demo --output .swarm-workflows` 可以用合成文本生成 SQLite 尝试台账和 HTML、JSON 报告。演示比较单阶段和三阶段、缓存复用、中断恢复和夹具模拟的失败，全程离线。输入本地文件、自定义工作流和恢复运行的用法见[文档工作流指南](docs/document-workflows.md)。
+
+在项目已有 Python 依赖的环境中，从仓库根目录运行 `python -m offline_comparison`。此命令无需 API 密钥，不发起网络请求，也不读取或写入在线分析缓存。它输出两个[手工标注的合成案例](swarm/resources/offline_cases.json)的 JSON 结果：每个输入分别经过单智能体和现有的提取器 → 分析器 → 审查器交接，均调用实际的 `Swarm.run`。结果记录阶段顺序、提供方调用次数及经过验证的结构化报告；报告无效、交接不完整或提供方出错时命令会失败。
 
 提供方响应是固定的本地回放数据，并非模型预测。此对照只验证运行框架，不能证明真实模型的准确率或质量，也没有测量 token、成本或耗时；这些字段以 `null` 表示。未来开展真实模型对照时，可使用[结果记录模板](offline_results_template.md)，独立记录测量来源和实验条件。
 
@@ -286,7 +288,7 @@ if data:
 Swarm-Deep-Analyzer/
 ├── main.py                  # 包含 CLI 参数解析的入口文件
 ├── agents.py                # 智能体定义（Extractor, Analyzer, Reviewer）
-├── prompts/                 # 每个智能体的系统提示词
+├── swarm/resources/         # 智能体系统提示词与回放案例
 ├── pyproject.toml           # 构建配置与依赖
 ├── LICENSE                  # MIT 许可证
 ├── .gitignore               # Git 忽略规则

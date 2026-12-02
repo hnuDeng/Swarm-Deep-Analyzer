@@ -7,14 +7,12 @@ Three-node sequential reasoning topology:
   3. Final Reviewer      - Cross-validates findings, produces JSON report
 """
 
-import os
+from importlib.resources import files
 from swarm import Agent
 
 
 def load_prompt(filename):
-    filepath = os.path.join(os.path.dirname(__file__), "prompts", filename)
-    with open(filepath, "r", encoding="utf-8") as f:
-        return f.read()
+    return files("swarm").joinpath("resources").joinpath(filename).read_text(encoding="utf-8")
 
 
 # --- Handoff Functions ---

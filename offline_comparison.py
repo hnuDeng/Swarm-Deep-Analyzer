@@ -1,7 +1,7 @@
 """Deterministic local replay of single and multi-agent Swarm paths."""
 
 import json
-from pathlib import Path
+from importlib.resources import files
 from types import SimpleNamespace
 
 from openai.types.chat.chat_completion import ChatCompletion, Choice
@@ -11,7 +11,7 @@ from swarm import Agent, Swarm
 from swarm.types import AnalysisReport, ChatCompletionMessage, ChatCompletionMessageToolCall, Function, IssueCategory
 
 
-CASES_FILE = Path(__file__).with_name("offline_cases.json")
+CASES_FILE = files("swarm").joinpath("resources").joinpath("offline_cases.json")
 SINGLE = Agent(name="Single Analyzer", instructions="Analyze the input and return a structured JSON report.")
 
 

@@ -1,4 +1,7 @@
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -62,10 +65,22 @@ def test_cache_invalidates_when_prompt_changes(tmp_path, analysis_client, monkey
     assert analysis_client.run.call_count == 2
 
 
+def test_does_not_write_to_unrelated_sqlite_cache_file(tmp_path):
+    from swarm._legacy_cache import load_cached_response, save_cached_response
+    path = tmp_path / "analysis-cache.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE important(marker TEXT)")
+        db.execute("INSERT INTO important VALUES ('preserve')")
+    original = path.read_bytes()
+    save_cached_response(tmp_path, "demo", {"value": "generated"})
+    assert path.read_bytes() == original
+    assert load_cached_response(tmp_path, "demo") == (None, False)
+
+
 def test_corrupt_cache_is_replaced(tmp_path, analysis_client):
     run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
-    cache_file = next(tmp_path.glob("*.json"))
-    cache_file.write_text("{broken", encoding="utf-8")
+    with closing(sqlite3.connect(tmp_path / "analysis-cache.sqlite3")) as db, db:
+        db.execute("UPDATE analysis_cache SET response = '{broken'")
     analysis_client.run.return_value = Response(
         messages=[{"role": "assistant", "content": "recovered report"}],
     )
@@ -73,7 +88,8 @@ def test_corrupt_cache_is_replaced(tmp_path, analysis_client):
     response = run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
 
     assert response.messages[-1]["content"] == "recovered report"
-    assert json.loads(cache_file.read_text(encoding="utf-8"))
+    with closing(sqlite3.connect(tmp_path / "analysis-cache.sqlite3")) as db:
+        assert json.loads(db.execute("SELECT response FROM analysis_cache").fetchone()[0])
     assert analysis_client.run.call_count == 2
 
 
@@ -123,7 +139,7 @@ def test_empty_response_does_not_crash_cache_write(tmp_path, analysis_client):
     response = run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
 
     assert response.messages == []
-    assert not list(tmp_path.glob("*.json"))
+    assert not list(tmp_path.iterdir())
 
 
 def test_dynamic_prompts_bypass_cache(tmp_path, analysis_client, monkeypatch):
@@ -136,16 +152,16 @@ def test_dynamic_prompts_bypass_cache(tmp_path, analysis_client, monkeypatch):
     response = run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
 
     assert response.messages[-1]["content"] == "dynamic prompt report"
-    assert not list(tmp_path.glob("*.json"))
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("messages", [[None], ["not a message"], [{}]])
 def test_malformed_cached_messages_trigger_analysis(tmp_path, analysis_client, messages):
     run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
-    cache_file = next(tmp_path.glob("*.json"))
-    cache_file.write_text(json.dumps({
-        "messages": messages, "context_variables": {}, "agent_name": None,
-    }), encoding="utf-8")
+    with closing(sqlite3.connect(tmp_path / "analysis-cache.sqlite3")) as db, db:
+        db.execute("UPDATE analysis_cache SET response = ?", (json.dumps({
+            "messages": messages, "context_variables": {}, "agent_name": None,
+        }),))
     analysis_client.run.return_value = Response(
         messages=[{"role": "assistant", "content": "recovered report"}],
     )
@@ -156,10 +172,30 @@ def test_malformed_cached_messages_trigger_analysis(tmp_path, analysis_client, m
     assert analysis_client.run.call_count == 2
 
 
-def test_cache_cleanup_failure_does_not_hide_analysis(tmp_path, analysis_client):
-    with patch("main.os.replace", side_effect=PermissionError("cache locked")), patch(
-        "main.Path.unlink", side_effect=PermissionError("temporary file locked"),
-    ):
+def test_cache_write_failure_does_not_hide_analysis(tmp_path, analysis_client):
+    with patch("swarm._legacy_cache.sqlite3.connect", side_effect=sqlite3.OperationalError("cache locked")):
         response = run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
 
     assert response.messages[-1]["content"] == "first report"
+
+
+def test_file_cache_is_read_only_compatible(tmp_path, analysis_client):
+    run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
+    database = tmp_path / "analysis-cache.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        digest, response_body = db.execute("SELECT cache_key, response FROM analysis_cache").fetchone()
+    database.unlink()
+    legacy_path = tmp_path / f"{digest}.json"
+    legacy_read = Path.read_text
+
+    def read_existing_cache(path, *args, **kwargs):
+        if path == legacy_path:
+            return response_body
+        return legacy_read(path, *args, **kwargs)
+
+    with patch("swarm._legacy_cache.Path.read_text", new=read_existing_cache):
+        response = run_deep_analysis("same input", cache_dir=tmp_path, quiet=True)
+
+    assert response.messages[-1]["content"] == "first report"
+    assert analysis_client.run.call_count == 1
+    assert [path.name for path in tmp_path.iterdir()] == ["analysis-cache.sqlite3"]

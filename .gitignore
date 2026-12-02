@@ -1,5 +1,6 @@
 # Editors
 .swarm_cache/
+.swarm-workflows/
 .vscode/
 .idea/
 

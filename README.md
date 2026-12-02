@@ -101,9 +101,13 @@ $env:OPENAI_API_KEY = "sk-your-key-here"
 
 ## 🚀 Execution
 
+### Resumable document analysis
+
+Run `python -m swarm.workflow demo --output .swarm-workflows` for a synthetic text document, a SQLite attempt ledger, and HTML and JSON reports. The demonstration compares one and three stages, cache reuse, recovery and simulated failures without a network or API key. See the [document workflow guide](docs/document-workflows.md) for local file input, workflow JSON, and resuming a run.
+
 ### Offline replay comparison
 
-With the project's Python dependencies already available, run `python -m offline_comparison` from the repository root. This needs no API key, makes no network calls, and does not read or write the online analysis cache. It prints JSON for two hand-labeled synthetic cases in [offline_cases.json](offline_cases.json). Each case runs the same input through a single agent and through the existing Extractor → Analyzer → Reviewer handoffs using `Swarm.run`. The output records the actual stage sequence, provider call count, and validated structured report; invalid reports, incomplete handoffs, and provider errors fail the command.
+With the project's Python dependencies already available, run `python -m offline_comparison` from the repository root. This needs no API key, makes no network calls, and does not read or write the online analysis cache. It prints JSON for two hand-labeled synthetic cases in [offline_cases.json](swarm/resources/offline_cases.json). Each case runs the same input through a single agent and through the existing Extractor → Analyzer → Reviewer handoffs using `Swarm.run`. The output records the actual stage sequence, provider call count, and validated structured report; invalid reports, incomplete handoffs, and provider errors fail the command.
 
 The provider responses are fixed local fixtures, not model predictions. This replay validates the comparison harness only and cannot establish real LLM accuracy, quality, token usage, cost, or latency. These measurements are `null` in the output. For a future real-model experiment, use the [recording template](offline_results_template.md) and independently record the source and conditions for each measurement.
 
@@ -286,7 +290,7 @@ if data:
 Swarm-Deep-Analyzer/
 ├── main.py                  # Entry point with CLI argument parsing
 ├── agents.py                # Agent definitions (Extractor, Analyzer, Reviewer)
-├── prompts/                 # System prompts for each agent
+├── swarm/resources/         # System prompts for each agent and replay cases
 ├── pyproject.toml           # Build configuration and dependencies
 ├── LICENSE                  # MIT License
 ├── .gitignore               # Git ignore rules

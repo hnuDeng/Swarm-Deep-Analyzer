@@ -20,8 +20,6 @@ import sys
 import json
 import time
 import hashlib
-import logging
-import tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -31,6 +29,7 @@ from rich.table import Table
 from rich.markdown import Markdown
 
 from swarm import Swarm
+from swarm._legacy_cache import load_cached_response, save_cached_response
 from swarm.types import AnalysisReport, Response
 from swarm.util import extract_json
 from agents import extractor_agent, analyzer_agent, reviewer_agent
@@ -205,32 +204,14 @@ def find_batch_files(directory, pattern, max_size):
     return filtered
 
 
-def _save_cached_response(cache_file, response):
-    if not cache_file or not response or not response.messages:
+def _save_cached_response(cache_dir, cache_key, response):
+    if not cache_key or not response or not response.messages:
         return
-
-    temporary_path = None
-    try:
-        cached_data = {
-            "messages": response.messages,
-            "context_variables": response.context_variables,
-            "agent_name": response.agent.name if response.agent else None,
-        }
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=Path(cache_file).parent,
-            suffix=".tmp", delete=False,
-        ) as cache_handle:
-            temporary_path = Path(cache_handle.name)
-            json.dump(cached_data, cache_handle, ensure_ascii=False)
-        os.replace(temporary_path, cache_file)
-    except (OSError, TypeError, ValueError):
-        logging.getLogger(__name__).warning("Could not save analysis cache", exc_info=True)
-    finally:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                logging.getLogger(__name__).warning("Could not remove temporary cache file", exc_info=True)
+    save_cached_response(cache_dir, cache_key, {
+        "messages": response.messages,
+        "context_variables": response.context_variables,
+        "agent_name": response.agent.name if response.agent else None,
+    })
 
 
 def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
@@ -238,7 +219,7 @@ def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
                       cache_dir=".swarm_cache", no_cache=False):
     """Execute the multi-agent analysis pipeline."""
     pipeline_agents = (extractor_agent, analyzer_agent, reviewer_agent)
-    cache_file = None
+    cache_key = None
     
     if cache_dir and not no_cache and not any(
         callable(agent.instructions) for agent in pipeline_agents
@@ -257,19 +238,13 @@ def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
                 for agent in pipeline_agents
             ],
         }
-        content_hash = hashlib.sha256(
+        cache_key = hashlib.sha256(
             json.dumps(cache_settings, sort_keys=True, ensure_ascii=False).encode("utf-8")
         ).hexdigest()
-        try:
-            os.makedirs(cache_dir, exist_ok=True)
-            cache_file = os.path.join(cache_dir, f"{content_hash}.json")
-        except OSError:
-            logging.getLogger(__name__).warning("Analysis cache is unavailable", exc_info=True)
-
-        if cache_file and os.path.exists(cache_file):
+        cache_dir = Path(cache_dir).absolute()
+        cached_data, from_legacy_file = load_cached_response(cache_dir, cache_key)
+        if cached_data is not None:
             try:
-                with open(cache_file, "r", encoding="utf-8") as cache_handle:
-                    cached_data = json.load(cache_handle)
                 cached_response = Response(
                     messages=cached_data["messages"],
                     context_variables=cached_data["context_variables"],
@@ -284,9 +259,11 @@ def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
                     and (message.get("content") is None or isinstance(message["content"], str))
                     for message in cached_response.messages
                 ) and isinstance(cached_response.messages[-1].get("content"), str):
+                    if from_legacy_file:
+                        save_cached_response(cache_dir, cache_key, cached_data)
                     if not quiet:
                         Console().print(
-                            f"[bold green][Cache Hit][/bold green] Loading analysis from {cache_file}"
+                            f"[bold green][Cache Hit][/bold green] Loading analysis from {cache_dir}"
                         )
                     return cached_response
             except (OSError, ValueError, KeyError, TypeError):
@@ -324,7 +301,7 @@ def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
                 final_response = chunk["response"]
         print()
         
-        _save_cached_response(cache_file, final_response)
+        _save_cached_response(cache_dir, cache_key, final_response)
                 
         return final_response
     else:
@@ -343,7 +320,7 @@ def run_deep_analysis(massive_text, debug=False, max_turns=10, stream=False,
             model_override=model_override,
         )
         
-        _save_cached_response(cache_file, response)
+        _save_cached_response(cache_dir, cache_key, response)
                 
         return response
 
